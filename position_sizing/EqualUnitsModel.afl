@@ -1,0 +1,159 @@
+// ============================================================
+// Van Tharp Chapter 8 - Model 2: Equal Units / Equal Leverage
+// System: Donchian 55-day channel breakout + 21-day trailing stop
+//
+// Donchian Rules (corrected — ??? High/Low ?????? Close):
+//   Entry Long  : High ???? prior 55-day channel High
+//   Entry Short : Low  ???? prior 55-day channel Low
+//   Exit Long   : Low  ???? prior 21-day trailing Low stop
+//   Exit Short  : High ???? prior 21-day trailing High stop
+//
+// Equal Units Position Sizing:
+//   Shares = UnitSize / Close
+//   UnitSize = Capital / N_Units  (default $10,000)
+//   PortfolioLevel — ??????? Portfolio Backtester
+// ============================================================
+
+#pragma maxthreads 1   // ??????? race condition ?? portfolio mode
+
+// ---------------------------------------------
+// PARAMETERS — ????????? Optimize ???? Parameters dialog
+// ---------------------------------------------
+
+SetOption("InitialEquity", 50000);
+SetOption("MaxOpenpositions", 5);
+SetOption("AllowPositionshrinking", True);
+SetOption("CommissionMode", 2);
+SetOption("CommissionAmount", 0);
+RoundLotSize = 1;
+
+N_Units 		= Param("N_Units", 5, 1, 20, 1);
+BREAKOUT_PERIOD = Param("Breakout Period", 55, 10, 100, 1);
+STOP_PERIOD 	= Param("Stop Period", 21, 5, 55, 1);
+LONG_ONLY		= Param("Long Only", 0, 0, 1, 1);
+// Long_Only = 0 ? Long+Short (Van Tharp original)
+// Long_Only = 1 ? Long only
+
+// ---------------------------------------------
+// EQUAL UNITS POSITION SIZING
+// ---------------------------------------------
+// PositionSize < 0 ? ?????????? % ??? equity
+// PositionSize > 0 ? ?????????? dollar amount (????????????)
+//
+// UnitSize = Equity / N_Units
+// Shares   = UnitSize / Close   (AmiBroker ?????? rounding ???)
+//
+// ??? PositionSize = -( 100 / N_Units )  ? ?????????????? unit
+// ?????????????? portfolio backtester ????????????
+
+PctPerUnit = 100 / N_Units;             // ???? 20% ??? unit ??? 5 units
+SetPositionSize(PctPerUnit, spsPercentOfEquity);           // negative = % of equity
+
+
+Chan_High55 = Ref( HHV( H, Breakout_Period ), -1 );   // prior 55-day High
+Chan_Low55  = Ref( LLV( L, Breakout_Period ), -1 );   // prior 55-day Low
+Stop_High21 = Ref( HHV( H, Stop_Period ),     -1 );   // prior 21-day trailing High
+Stop_Low21  = Ref( LLV( L, Stop_Period ),     -1 );   // prior 21-day trailing Low
+
+
+// ---------------------------------------------
+// ENTRY SIGNALS
+// ---------------------------------------------
+
+BuySignal   = H > Chan_High55;
+ShortSignal = IIf( Long_Only, False, L < Chan_Low55 );
+
+// ---------------------------------------------
+// EXIT SIGNALS (Trailing Stop)
+// ---------------------------------------------
+
+SellSignal   = L < Stop_Low21;
+CoverSignal  = H > Stop_High21;
+
+
+// ---------------------------------------------
+// APPLY SIGNALS
+// ---------------------------------------------
+Buy   = BuySignal;
+Sell  = SellSignal;
+Short = ShortSignal;
+Cover = CoverSignal;
+
+
+// Prevent warm up period
+WarmUp = BarIndex() < (BREAKOUT_PERIOD + 1);
+Buy = Buy AND NOT WarmUp;
+Short = Short AND NOT WarmUp;
+
+Buy   = ExRem( Buy,   Sell  );
+Short = ExRem( Short, Cover );
+
+
+// ---------------------------------------------
+// BuyPrice / ShortPrice — at stop order
+// ---------------------------------------------
+// Van Tharp: "enters the market on a stop order"
+// > Entry price = level channel at breakout
+// > if open the gap  >  use Open to repersent (slippage )
+
+BuyPrice 	= Max(Chan_High55, Open);
+ShortPrice 	= Min(Chan_Low55, Open);
+SellPrice	= Min(Stop_low21, Open);
+CoverPrice 	= Max(Stop_High21, Open);
+
+
+// ---------------------------------------------
+// EXPLORATION / CHART DISPLAY
+// ---------------------------------------------
+Plot( C,          "Close",      colorDefault, styleCandle );
+Plot( Chan_High55, "55-day High Channel",  colorGreen,  styleLine | styleThick, Null, Null, 0, 1 );
+Plot( Chan_Low55,  "55-day Low Channel",   colorRed,    styleLine | styleThick, Null, Null, 0, 1 );
+Plot( Stop_High21, "21-day Trail High",    colorDarkGreen, styleLine | styleDashed, Null, Null, 0, 1 );
+Plot( Stop_Low21,  "21-day Trail Low",     colorDarkRed,   styleLine | styleDashed, Null, Null, 0, 1 );
+
+PlotShapes( IIf( Buy,   shapeUpArrow,   shapeNone ), colorGreen,  0, L, -20 );
+PlotShapes( IIf( Sell,  shapeDownArrow, shapeNone ), colorOrange, 0, H, -20 );
+PlotShapes( IIf( Short, shapeDownArrow, shapeNone ), colorRed,    0, H, -20 );
+PlotShapes( IIf( Cover, shapeUpArrow,   shapeNone ), colorYellow, 0, L, -20 );
+
+
+// ---------------------------------------------
+// POSITION SIZE INFO PANEL 
+// ---------------------------------------------
+InitialEquity = GetOption( "InitialEquity" );
+UnitSize      = InitialEquity / N_Units;
+
+// Dollar vol per unit (Van Tharp flaw diagnosis)
+DailyRetStdDev = StDev( ROC( C, 1 ), 20 , False);          // 20-day rolling daily vol
+AnnualDollarVol = UnitSize * DailyRetStdDev * sqrt(252);
+
+Title = EncodeColor(colorWhite) +
+        "Van Tharp Ch.8 — Model 2: Equal Units / Equal Leverage  " +
+        EncodeColor(colorYellow) + Name() + "  " +
+        EncodeColor(colorWhite) + DateNum() + "\n" +
+
+        EncodeColor(colorLightGrey) +
+        "Donchian " + Breakout_Period + "/" + Stop_Period +
+        "  |  Mode: " + IIf( Long_Only, 1, 0) + "\n" +
+
+        EncodeColor(colorAqua) +
+        "Capital: $" + WriteVal( InitialEquity, 1.0 ) +
+        "  |  N Units: " + N_Units +
+        "  |  Unit Size: $" + WriteVal( UnitSize, 1.0 ) +
+        "  |  Alloc/position: " + WriteVal( PctPerUnit, 1.2 ) + "%" + "\n" +
+
+        EncodeColor(colorOrange) +
+        "55-day High Channel: " + WriteVal( Chan_High55, 1.2 ) +
+        "  |  55-day Low Channel: "  + WriteVal( Chan_Low55,  1.2 ) + "\n" +
+        "21-day Trail High: "   + WriteVal( Stop_High21, 1.2 ) +
+        "  |  21-day Trail Low: "    + WriteVal( Stop_Low21,  1.2 ) + "\n" +
+
+        EncodeColor(colorRed) +
+        "Annual $ Vol/unit: $" + WriteVal( AnnualDollarVol, 1.0 ) +
+        "  ? Equal $ != Equal Risk! (Van Tharp warning)\n" +
+
+        EncodeColor(colorGreen)  + "^ Long Entry  " +
+        EncodeColor(colorOrange) + "v Long Exit  " +
+        EncodeColor(colorRed)    + "^ Short Entry  " +
+        EncodeColor(colorYellow) + "v Short Cover";
+

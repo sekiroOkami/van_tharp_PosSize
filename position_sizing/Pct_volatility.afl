@@ -1,0 +1,106 @@
+// =============================================================================
+// VAN THARP — MODEL 4: PERCENT VOLATILITY POSITION SIZING
+// AmiBroker AFL  |  Single-Stock & Portfolio Backtest
+// =============================================================================
+//
+// ???????? (Chapter 8, p.105):
+//   Shares = (Equity × VolPct%) / ATR(Period)
+//
+// ??????????????????:
+//   Equity=$50,000  |  Gold ATR=$3  |  Vol%=2%
+//   ? Shares = (50,000 × 0.02) / 3 = 333 contracts
+//
+// ????????????:
+//   1. ??? position ?? dollar-volatility exposure ???????
+//   2. ???? volatile (ATR ???) ? ??? shares ???? ? ????????????? normalize
+//   3. Stop = Donchian 21-day trailing (?????? ATR hard stop)
+//   4. ATR ????????? SIZING ???????? — ?????? stop
+//
+// CBT Custom Metrics:
+//   R-Multiple = (Exit - Entry) / (StopMult × ATR_at_entry)
+//   Expectancy = Mean(R-multiples)
+//   SQN = (Expectancy / StdDev_R) × sqrt(min(N, 100))
+//
+// =============================================================================
+
+// =============================================================================
+// PARAMETERS
+// =============================================================================
+VolPct      = Param("Vol% per Position",        1.0,  0.1,  5.0,  0.1 );
+ATRPeriod   = Param("ATR Period",               20,   5,    50,   1   );
+Breakout_Period     = Param("Entry Channel (days)",     55,   10,   200,  1   );
+Stop_Period      = Param("Exit Channel (days)",      21,   5,    100,  1   );
+StopMult    = Param("R-Risk ATR Multiplier",    2.0,  0.5,  5.0,  0.5 );
+MaxHeat     = Param("Max Portfolio Heat %",     20,   5,    50,   1   );
+MaxPos      = Param("Max Open Positions",       5,   1,    20,   1   );
+CommPct     = Param("Commission %",             0.05, 0,    1.0,  0.01);
+InitEquity  = Param("Initial Equity $",         1000000, 100000, 10000000, 100000);
+LONG_ONLY		= Param("Long Only", 0, 0, 1, 1);
+
+SetOption("InitialEquity", InitEquity);
+SetOption("allowpositionshrinking", True);
+SetOption("commissionMode", 1);
+SetOption("commissionAmount", CommPct);
+SetOption("MaxOpenpositions", MaxPos);
+RoundLotSize = 1;
+
+
+// =============================================================================
+// INDICATORS
+// =============================================================================
+atr20 = ATR(ATRPeriod);
+Chan_High55 = Ref( HHV( H, Breakout_Period ), -1 );   // prior 55-day High
+Chan_Low55  = Ref( LLV( L, Breakout_Period ), -1 );   // prior 55-day Low
+Stop_High21 = Ref( HHV( H, Stop_Period ),     -1 );   // prior 21-day trailing High
+Stop_Low21  = Ref( LLV( L, Stop_Period ),     -1 );   // prior 21-day trailing Low
+
+
+// ---------------------------------------------
+// ENTRY SIGNALS
+// ---------------------------------------------
+
+BuySignal   = H > Chan_High55;
+ShortSignal = IIf(Long_Only, False, L < Chan_Low55 );
+
+// ---------------------------------------------
+// EXIT SIGNALS (Trailing Stop)
+// ---------------------------------------------
+
+SellSignal   = L < Stop_Low21;
+CoverSignal  = H > Stop_High21;
+
+
+// ---------------------------------------------
+// APPLY SIGNALS
+// ---------------------------------------------
+Buy   = BuySignal;
+Sell  = SellSignal;
+Short = ShortSignal;
+Cover = CoverSignal;
+
+
+// Prevent warm up period
+WarmUp = BarIndex() < (BREAKOUT_PERIOD + 1);
+Buy = Buy AND NOT WarmUp;
+Short = Short AND NOT WarmUp;
+
+Buy   = ExRem( Buy,   Sell  );
+Short = ExRem( Short, Cover );
+
+
+// ---------------------------------------------
+// BuyPrice / ShortPrice — at stop order
+// ---------------------------------------------
+// Van Tharp: "enters the market on a stop order"
+// > Entry price = level channel at breakout
+// > if open the gap  >  use Open to repersent (slippage )
+
+BuyPrice 	= Max(Chan_High55, Open);
+ShortPrice 	= Min(Chan_Low55, Open);
+SellPrice	= Min(Stop_low21, Open);
+CoverPrice 	= Max(Stop_High21, Open);
+
+shares = floor(VolPct/100 * InitEquity /  (StopMult * atr20));
+SetPositionSize(shares, spsShares);
+
+
