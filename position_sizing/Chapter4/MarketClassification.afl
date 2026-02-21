@@ -1,0 +1,28 @@
+// ============================================================
+// Van Tharp Market Classification - Step 1: Weekly Volatility
+// ============================================================
+
+// Convert daily to weekly bars
+TimeFrameSet(inWeekly);
+
+wHigh = High;
+wLow = Low;
+wClose = Close;
+
+// Weekly Volatility = (High - Low) / Close * 100
+WeeklyVol = (wHigh - wLow)/ wClose * 100;
+
+// Global Mean of Weekly Vol all barcounts
+// GlobalMean = LastValue(MA(WeeklyVol, BarCount)); // Use mean value for all barcount
+GlobalMean = LastValue(Cum(WeeklyVol)/Cum(1));
+TimeFrameRestore();
+
+// Back to Daily timeframe
+WeeklyVod_d = TimeFrameExpand(WeeklyVol, inWeekly, expandLast);
+GlobalMean_D = TimeFrameExpand(GlobalMean, inWeekly, expandLast);
+
+// Plot
+Plot(WeeklyVod_d, "Weeky Vol%", colorBlue, styleLine);
+Plot(GlobalMean, "Mean Vol", colorRed, styleDashed|styleLine);
+
+Title = StrFormat("Weekly Vol: %.2f%% | Global Mean: %.2f%%", LastValue(WeeklyVod_d), LastValue(GlobalMean));

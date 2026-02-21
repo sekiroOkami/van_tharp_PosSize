@@ -1,0 +1,120 @@
+// ============================================================
+// Van Tharp Market Classification — Real-Time Rolling Version
+// Timeframe: Weekly chart (SPY)
+// ============================================================
+
+// Volatility Rolling
+// window = 13
+// count how many weeks that Rolling Vol > mean
+// <= 5 -> Quiet, >= 8 Volatile, 6-7 -> Borderline
+
+SetChartOptions(0, chartShowDates | chartWrapTitle);
+
+// --- Parameters ---
+LookbackWeeks = 13; // Rolling window
+VolMean = 3.29;		// Global Mean (adjustable)
+VolThreshHigh = 8;	// Vol > mean -> Volatile
+VolThreshLow = 5;	// Vol < mean -> Quite
+DirThresh = 3.0;	// % delta for Up/Down
+
+// ============================================================
+// LOCK TO WEEKLY —  Weekly TF
+// ============================================================
+TimeFrameSet(inWeekly);
+	// --- STEP 1: Rolling Weekly Volatility
+	WeeklyVol = (High - Low) / Close * 100;
+	AboveMean = WeeklyVol > volMean;
+
+	// --- STEP 2: Weeks Above Mean in 13 weeks lookback
+	WeeksAbove = Sum(AboveMean, LookbackWeeks);
+
+	// --- STEP 3: Volatility Classification ---
+	// 2 = Volatile, 1 = Borderline, 0 = Quiet
+	VolatilityClass = IIf(weeksAbove >= VolThreshHigh, 2, IIf(WeeksAbove <= VolThreshLow, 0, 1));
+
+	// --- STEP 4: Direction Classification ---
+	// ROC % of close in 13 weeks
+	PctChange13W = (Close - Ref(Close, -LookbackWeeks))/ Ref(Close, -LookbackWeeks) * 100;
+
+	// 2 = Up, 1 = Sideways, 0 = Down
+	DirectionClass = IIf(PctChange13W >= DirThresh, 2, IIf(PctChange13W <= -DirThresh, 0, 1));
+
+	// --- STEP 5: summary -> 6 Market Types ---
+	// MarkeyType = Direction(0/1/2) * 3 + Volatility(0/1/2)
+	// 0 = Down-Quite, 1 = Down-Border, 2 = Down Volatile
+	// 3 = Side-Quite, 4 = Side-Border, 5 = Side-Volatile
+	// 6 = Up-Quite,   7 = Up Border,	8 = Up-Volatile
+	MarketType = DirectionClass * 3 + VolatilityClass;
+TimeFrameRestore();
+
+// ============================================================
+// Expand back to  timeframe of chart (Daily or Weekly)
+// ============================================================
+
+WeeklyVol_E  = TimeFrameExpand(WeeklyVol,  inWeekly, expandLast);
+WeeksAbove_E = TimeFrameExpand(WeeksAbove, inWeekly, expandLast);
+PctChange_E  = TimeFrameExpand(PctChange13W,  inWeekly, expandLast);
+MarketType_E = TimeFrameExpand(MarketType, inWeekly, expandLast);
+
+// --- STEP 6: Create label
+// --- Labels ---
+LabelArr = "Down-Quiet, Down-Border, Down-Volatile, Side-Quiet, Side-Border, Side-Volatile, Up-Quiet, Up-Border, Up-Volatile";
+CurrentLabel = StrExtract(LabelArr, LastValue(MarketType_E));
+
+// --- COLORS of Market Type ---
+// Green shades = Up, Gray = Sideways, Red shades = Down
+// Dark = Volatile, Light = Quiet
+TypeColor = IIf(MarketType == 0, ColorRGB(200, 50,  50),   // Down-Quiet
+           IIf(MarketType == 1, ColorRGB(180, 80,  80),    // Down-Border
+           IIf(MarketType == 2, ColorRGB(150,  0,   0),    // Down-Volatile (darkest red)
+           IIf(MarketType == 3, ColorRGB(150, 150, 150),   // Side-Quiet
+           IIf(MarketType == 4, ColorRGB(120, 120, 120),   // Side-Border
+           IIf(MarketType == 5, ColorRGB( 80,  80,  80),   // Side-Volatile
+           IIf(MarketType == 6, ColorRGB(100, 200, 100),   // Up-Quiet
+           IIf(MarketType == 7, ColorRGB( 50, 170,  50),   // Up-Border
+                                ColorRGB(  0, 120,   0)))))))));  // Up-Volatile (darkest green)
+
+// --- PLOT ---
+// Price
+Plot(Close, "SPY", colorBlack, styleLine|styleThick, Null, Null, 0, 0, 2);
+
+// Background shading ??? Market Type
+PlotOHLC(High * 1.5, High * 1.5, 0, High * 1.5, "", TypeColor, 
+          styleCloud|styleNoLabel|styleNoTitle);
+
+// Indicator panel: WeeksAbove
+Plot(WeeksAbove, "Weeks Above Mean", colorBlue, styleHistogram|styleNoLabel, 0, 13);
+Plot(VolThreshHigh, "Volatile Line", colorRed,   styleDashed|styleNoLabel, 0, 13);
+Plot(VolThreshLow,  "Quiet Line",   colorGreen,  styleDashed|styleNoLabel, 0, 13);
+
+// --- TITLE ---
+Title = StrFormat(
+    "SPY Weekly  |  Market: %s  |  WeeksAbove(13): %.0f  |  Direction(13w): %.1f%%  |  VolMean: %.2f%%",
+    CurrentLabel,
+    LastValue(WeeksAbove),
+    LastValue(PctChange13W),
+    VolMean
+);                                
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
